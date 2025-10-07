@@ -22,7 +22,8 @@ const AddTransactionScreen = ({navigation, route}) => {
   const [category, setCategory] = useState(editTransaction?.category || '');
   const [isExpense, setIsExpense] = useState(editTransaction ? editTransaction.amount > 0 : true);
   const [saving, setSaving] = useState(false);
-  const [categories, setCategories] = useState(['Food', 'Transport', 'Shopping', 'Bills', 'Salary', 'Business', 'Other']);
+  const [expenseCategories, setExpenseCategories] = useState(['Food', 'Transport', 'Shopping', 'Bills', 'Entertainment', 'Healthcare', 'Other']);
+  const [incomeCategories, setIncomeCategories] = useState(['Salary', 'Business', 'Freelance', 'Investment', 'Gift', 'Bonus', 'Other']);
   const [customCategory, setCustomCategory] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
 
@@ -35,12 +36,21 @@ const AddTransactionScreen = ({navigation, route}) => {
 
   const loadCategories = async () => {
     try {
-      const savedCategories = await AsyncStorage.getItem(CATEGORIES_KEY);
-      if (savedCategories) {
-        const customCategories = JSON.parse(savedCategories);
-        const defaultCategories = ['Food', 'Transport', 'Shopping', 'Bills', 'Salary', 'Business', 'Other'];
-        const allCategories = [...defaultCategories, ...customCategories.filter(cat => !defaultCategories.includes(cat))];
-        setCategories(allCategories);
+      const savedExpenseCategories = await AsyncStorage.getItem(CATEGORIES_KEY + '_expense');
+      const savedIncomeCategories = await AsyncStorage.getItem(CATEGORIES_KEY + '_income');
+      
+      if (savedExpenseCategories) {
+        const customExpenseCategories = JSON.parse(savedExpenseCategories);
+        const defaultExpenseCategories = ['Food', 'Transport', 'Shopping', 'Bills', 'Entertainment', 'Healthcare', 'Other'];
+        const allExpenseCategories = [...defaultExpenseCategories, ...customExpenseCategories.filter(cat => !defaultExpenseCategories.includes(cat))];
+        setExpenseCategories(allExpenseCategories);
+      }
+      
+      if (savedIncomeCategories) {
+        const customIncomeCategories = JSON.parse(savedIncomeCategories);
+        const defaultIncomeCategories = ['Salary', 'Business', 'Freelance', 'Investment', 'Gift', 'Bonus', 'Other'];
+        const allIncomeCategories = [...defaultIncomeCategories, ...customIncomeCategories.filter(cat => !defaultIncomeCategories.includes(cat))];
+        setIncomeCategories(allIncomeCategories);
       }
     } catch (error) {
       console.error('Error loading categories:', error);
@@ -53,23 +63,32 @@ const AddTransactionScreen = ({navigation, route}) => {
       return;
     }
 
-    if (categories.includes(customCategory.trim())) {
+    const currentCategories = isExpense ? expenseCategories : incomeCategories;
+    if (currentCategories.includes(customCategory.trim())) {
       Alert.alert('Error', 'Category already exists');
       return;
     }
 
     try {
-      const newCategories = [...categories, customCategory.trim()];
-      setCategories(newCategories);
+      const newCategories = [...currentCategories, customCategory.trim()];
+      
+      if (isExpense) {
+        setExpenseCategories(newCategories);
+        const customCategories = newCategories.filter(cat => 
+          !['Food', 'Transport', 'Shopping', 'Bills', 'Entertainment', 'Healthcare', 'Other'].includes(cat)
+        );
+        await AsyncStorage.setItem(CATEGORIES_KEY + '_expense', JSON.stringify(customCategories));
+      } else {
+        setIncomeCategories(newCategories);
+        const customCategories = newCategories.filter(cat => 
+          !['Salary', 'Business', 'Freelance', 'Investment', 'Gift', 'Bonus', 'Other'].includes(cat)
+        );
+        await AsyncStorage.setItem(CATEGORIES_KEY + '_income', JSON.stringify(customCategories));
+      }
+      
       setCategory(customCategory.trim());
       setCustomCategory('');
       setShowCustomInput(false);
-
-      // Save custom categories
-      const customCategories = newCategories.filter(cat => 
-        !['Food', 'Transport', 'Shopping', 'Bills', 'Salary', 'Business', 'Other'].includes(cat)
-      );
-      await AsyncStorage.setItem(CATEGORIES_KEY, JSON.stringify(customCategories));
     } catch (error) {
       Alert.alert('Error', 'Failed to add category');
     }
@@ -138,7 +157,13 @@ const AddTransactionScreen = ({navigation, route}) => {
         <View style={styles.typeContainer}>
           <TouchableOpacity
             style={[styles.typeButton, isExpense && styles.selectedExpense]}
-            onPress={() => setIsExpense(true)}
+            onPress={() => {
+              setIsExpense(true);
+              // Reset category if it doesn't exist in expense categories
+              if (category && !expenseCategories.includes(category)) {
+                setCategory('');
+              }
+            }}
           >
             <Text style={[styles.typeText, isExpense && styles.selectedTypeText]}>
               💸 Expense
@@ -146,7 +171,13 @@ const AddTransactionScreen = ({navigation, route}) => {
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.typeButton, !isExpense && styles.selectedIncome]}
-            onPress={() => setIsExpense(false)}
+            onPress={() => {
+              setIsExpense(false);
+              // Reset category if it doesn't exist in income categories
+              if (category && !incomeCategories.includes(category)) {
+                setCategory('');
+              }
+            }}
           >
             <Text style={[styles.typeText, !isExpense && styles.selectedTypeText]}>
               💰 Income
@@ -173,7 +204,7 @@ const AddTransactionScreen = ({navigation, route}) => {
 
         <Text style={styles.label}>Category</Text>
         <View style={styles.categoryContainer}>
-          {categories.map((cat) => (
+          {(isExpense ? expenseCategories : incomeCategories).map((cat) => (
             <TouchableOpacity
               key={cat}
               style={[

@@ -9,12 +9,102 @@ import {
   Modal,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import {PieChart} from 'react-native-chart-kit';
+import Svg, { Path, Text as SvgText } from 'react-native-svg';
+import { PinchGestureHandler, State } from 'react-native-gesture-handler';
 import {useFocusEffect} from '@react-navigation/native';
 import {TransactionStorage} from '../services/TransactionStorage';
 import {CurrencyStorage} from '../services/CurrencyStorage';
 
 const screenWidth = Dimensions.get('window').width;
+
+const CustomPieChart = ({ data, total }) => {
+  const [scale, setScale] = useState(1);
+  const baseSize = 200;
+  const padding = 50; // Extra space for labels
+  const size = baseSize * scale;
+  const svgSize = size + (padding * 2 * scale); // SVG larger than pie chart
+  const radius = 80 * scale;
+  const center = svgSize / 2;
+  
+  const onPinchGestureEvent = (event) => {
+    const newScale = Math.max(0.5, Math.min(2, event.nativeEvent.scale));
+    setScale(newScale);
+  };
+  
+  const onPinchHandlerStateChange = (event) => {
+    if (event.nativeEvent.oldState === State.ACTIVE) {
+      setScale(Math.max(0.5, Math.min(2, scale)));
+    }
+  };
+  
+  let currentAngle = 0;
+  
+  const createPath = (startAngle, endAngle) => {
+    const start = {
+      x: center + radius * Math.cos((endAngle - 90) * Math.PI / 180),
+      y: center + radius * Math.sin((endAngle - 90) * Math.PI / 180)
+    };
+    const end = {
+      x: center + radius * Math.cos((startAngle - 90) * Math.PI / 180),
+      y: center + radius * Math.sin((startAngle - 90) * Math.PI / 180)
+    };
+    const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
+    
+    return `M ${center} ${center} L ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArcFlag} 0 ${end.x} ${end.y} Z`;
+  };
+  
+  return (
+    <View style={styles.pieChartWrapper}>
+      <PinchGestureHandler
+        onGestureEvent={onPinchGestureEvent}
+        onHandlerStateChange={onPinchHandlerStateChange}
+      >
+        <View style={styles.zoomContainer}>
+          <Svg width={svgSize} height={svgSize}>
+            {data.map((item, index) => {
+              const percentage = (item.value / total) * 100;
+              const angle = (item.value / total) * 360;
+              const path = createPath(currentAngle, currentAngle + angle);
+              
+              const labelAngle = currentAngle + angle / 2;
+              const lineStartRadius = radius + 5 * scale;
+              const lineEndRadius = radius + 35 * scale;
+              
+              const lineStartX = center + lineStartRadius * Math.cos((labelAngle - 90) * Math.PI / 180);
+              const lineStartY = center + lineStartRadius * Math.sin((labelAngle - 90) * Math.PI / 180);
+              const lineEndX = center + lineEndRadius * Math.cos((labelAngle - 90) * Math.PI / 180);
+              const lineEndY = center + lineEndRadius * Math.sin((labelAngle - 90) * Math.PI / 180);
+              
+              currentAngle += angle;
+              
+              return (
+                <React.Fragment key={`pie-${index}`}>
+                  <Path d={path} fill={item.color} />
+                  <Path
+                    d={`M ${lineStartX} ${lineStartY} L ${lineEndX} ${lineEndY}`}
+                    stroke="#333"
+                    strokeWidth={scale}
+                  />
+                  <SvgText
+                    x={lineEndX + (lineEndX > center ? 8 * scale : -8 * scale)}
+                    y={lineEndY}
+                    fontSize={12 * scale}
+                    fontWeight="bold"
+                    fill="#333"
+                    textAnchor={lineEndX > center ? "start" : "end"}
+                    alignmentBaseline="middle"
+                  >
+                    {percentage.toFixed(1)}%
+                  </SvgText>
+                </React.Fragment>
+              );
+            })}
+          </Svg>
+        </View>
+      </PinchGestureHandler>
+    </View>
+  );
+};
 
 const AnalyticsScreen = () => {
   const [expenseData, setExpenseData] = useState([]);
@@ -154,21 +244,15 @@ const AnalyticsScreen = () => {
       const colors = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF', '#FF9F40', '#FF6384'];
       
       const expenseChartData = Object.entries(expensesByCategory).map(([category, amount], index) => ({
-        name: category,
-        population: amount,
+        category,
+        value: amount,
         color: colors[index % colors.length],
-        legendFontColor: '#333',
-        legendFontSize: 12,
-        legendLabel: category,
       }));
 
       const incomeChartData = Object.entries(incomeByCategory).map(([category, amount], index) => ({
-        name: category,
-        population: amount,
+        category,
+        value: amount,
         color: colors[index % colors.length],
-        legendFontColor: '#333',
-        legendFontSize: 12,
-        legendLabel: category,
       }));
 
       setExpenseData(expenseChartData);
@@ -177,11 +261,6 @@ const AnalyticsScreen = () => {
     } catch (error) {
       console.error('Error loading analytics:', error);
     }
-  };
-
-  const chartConfig = {
-    color: (opacity = 1) => `rgba(0, 0, 0, ${opacity})`,
-    labelColor: (opacity = 1) => `rgba(0, 0, 0, ${opacity})`,
   };
 
   return (
@@ -224,43 +303,55 @@ const AnalyticsScreen = () => {
         </View>
       </View>
 
-      {expenseData.length > 0 && (
+      {expenseData && expenseData.length > 0 && (
         <View style={styles.chartContainer}>
           <Text style={styles.chartTitle}>Expenses by Category</Text>
-          <PieChart
-            data={expenseData}
-            width={screenWidth - 32}
-            height={220}
-            chartConfig={chartConfig}
-            accessor="population"
-            backgroundColor="transparent"
-            paddingLeft="15"
-            absolute={false}
-            hasLegend={false}
-            avoidFalseZero={true}
-          />
+          <CustomPieChart data={expenseData} total={totalExpenses} />
+          <View style={styles.breakdownContainer}>
+            {expenseData.map((item, index) => {
+              const percentage = ((item.value / totalExpenses) * 100).toFixed(1);
+              return (
+                <View key={index} style={styles.breakdownItem}>
+                  <View style={styles.breakdownLeft}>
+                    <View style={[styles.colorIndicator, { backgroundColor: item.color }]} />
+                    <Text style={styles.breakdownCategory}>{item.category}</Text>
+                  </View>
+                  <View style={styles.breakdownRight}>
+                    <Text style={styles.breakdownPercentage}>{percentage}%</Text>
+                    <Text style={styles.breakdownAmount}>{currency.symbol}{item.value.toFixed(2)}</Text>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
         </View>
       )}
 
-      {incomeData.length > 0 && (
+      {incomeData && incomeData.length > 0 && (
         <View style={styles.chartContainer}>
           <Text style={styles.chartTitle}>Income by Category</Text>
-          <PieChart
-            data={incomeData}
-            width={screenWidth - 32}
-            height={220}
-            chartConfig={chartConfig}
-            accessor="population"
-            backgroundColor="transparent"
-            paddingLeft="15"
-            absolute={false}
-            hasLegend={false}
-            avoidFalseZero={true}
-          />
+          <CustomPieChart data={incomeData} total={totalIncome} />
+          <View style={styles.breakdownContainer}>
+            {incomeData.map((item, index) => {
+              const percentage = ((item.value / totalIncome) * 100).toFixed(1);
+              return (
+                <View key={index} style={styles.breakdownItem}>
+                  <View style={styles.breakdownLeft}>
+                    <View style={[styles.colorIndicator, { backgroundColor: item.color }]} />
+                    <Text style={styles.breakdownCategory}>{item.category}</Text>
+                  </View>
+                  <View style={styles.breakdownRight}>
+                    <Text style={styles.breakdownPercentage}>{percentage}%</Text>
+                    <Text style={styles.breakdownAmount}>{currency.symbol}{item.value.toFixed(2)}</Text>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
         </View>
       )}
 
-      {expenseData.length === 0 && incomeData.length === 0 && (
+      {(!expenseData || expenseData.length === 0) && (!incomeData || incomeData.length === 0) && (
         <View style={styles.emptyContainer}>
           <Text style={styles.emptyText}>No data to display</Text>
           <Text style={styles.emptySubtext}>Add some transactions to see analytics</Text>
@@ -538,6 +629,72 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  breakdownContainer: {
+    marginTop: 20,
+  },
+  breakdownItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    backgroundColor: '#f8f8f8',
+    marginBottom: 8,
+    borderRadius: 8,
+  },
+  breakdownLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  colorIndicator: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    marginRight: 12,
+  },
+  breakdownCategory: {
+    fontSize: 16,
+    color: '#333',
+    fontWeight: '500',
+  },
+  breakdownRight: {
+    alignItems: 'flex-end',
+  },
+  breakdownPercentage: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#333',
+  },
+  breakdownAmount: {
+    fontSize: 14,
+    color: '#666',
+    marginTop: 2,
+  },
+  pieChartWrapper: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+    height: 350,
+    marginBottom: 20,
+    overflow: 'hidden',
+  },
+  zoomContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pieLabels: {
+    position: 'absolute',
+    width: 200,
+    height: 200,
+  },
+  pieLabel: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#333',
+    textAlign: 'center',
+    width: 30,
   },
   customLegend: {
     flexDirection: 'row',
